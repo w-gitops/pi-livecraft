@@ -87,6 +87,10 @@ function fakeView(options?: {
     visualViewport: viewport,
     innerHeight: options?.innerHeight ?? 844,
     scrollY: options?.scrollY ?? 0,
+    scrollTo(_x, y) {
+      view.scrollY = y
+      viewport.pageTop = y + viewport.offsetTop
+    },
     ...listen(windowListeners),
     document: listen(documentListeners),
   }
@@ -367,16 +371,20 @@ test('Brave equal-height keyboard fits only while the composer prompt is focused
   assert.equal(target.attrs['data-vv-fit'], '')
   assert.equal(target.props['--vv-height'], '464px')
   assert.equal(target.props['--vv-offset-top'], '185px')
+  assert.equal(target.attrs['data-vv-prompt-pan'], '')
 
   doc.activeElement = null
   bound.emitDocument('focusout')
   assert.equal(target.attrs['data-vv-fit'], undefined)
   assert.equal(target.props['--vv-height'], undefined)
   assert.equal(target.props['--vv-offset-top'], undefined)
+  assert.equal(target.attrs['data-vv-prompt-pan'], undefined)
+  assert.equal(view.scrollY, 0)
 
   doc.activeElement = { matches: () => false }
   bound.emitDocument('focusin')
   assert.equal(target.attrs['data-vv-fit'], undefined)
+  viewport.pageTop = view.scrollY = 185
   doc.activeElement = prompt
   bound.emitDocument('focusin')
   assert.equal(target.props['--vv-height'], '464px')
@@ -394,4 +402,68 @@ test('Brave equal-height keyboard fits only while the composer prompt is focused
   assert.equal(bound.documentListeners.get('focusin')?.size, 0)
   assert.equal(bound.documentListeners.get('focusout')?.size, 0)
   assert.equal(target.attrs['data-vv-fit'], undefined)
+})
+
+test('prompt dismissal restores only the keyboard pan, including one late iOS scroll', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const resizeFirst of [false, true]) {
+    const bound = fakeView({ height: 741, innerHeight: 741, scrollY: 12 })
+    const { view, viewport } = bound
+    const doc = view.document
+    assert.ok(doc)
+    const stop = bindMobileViewport(fakeTarget(), view)
+    doc.activeElement = { matches: (selector) => selector === '.composer textarea' }
+    bound.emitDocument('focusin')
+    viewport.height = view.innerHeight = 464
+    viewport.pageTop = view.scrollY = 185
+    bound.emitWindow('scroll')
+    if (resizeFirst) {
+      viewport.height = view.innerHeight = 741
+      bound.emitViewport('resize')
+    }
+    doc.activeElement = null
+    bound.emitDocument('focusout')
+    assert.equal(view.scrollY, 12)
+    viewport.height = view.innerHeight = 741
+    viewport.pageTop = view.scrollY = 185
+    bound.emitViewport('resize')
+    t.mock.timers.tick(500)
+    assert.equal(view.scrollY, 12)
+    viewport.pageTop = view.scrollY = 55
+    bound.emitWindow('scroll')
+    t.mock.timers.tick(1000)
+    assert.equal(view.scrollY, 55)
+    stop()
+  }
+})
+
+test('a new focus, zoom or unbind cancels the pending window restore', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const action of ['prompt', 'other field', 'zoom', 'unbind']) {
+    const bound = fakeView({ height: 464, innerHeight: 464 })
+    const { view, viewport } = bound
+    const doc = view.document
+    assert.ok(doc)
+    const stop = bindMobileViewport(fakeTarget(), view)
+    const prompt = { matches: (s: string) => s === '.composer textarea' }
+    doc.activeElement = prompt
+    bound.emitDocument('focusin')
+    viewport.pageTop = view.scrollY = 185
+    bound.emitWindow('scroll')
+    doc.activeElement = null
+    bound.emitDocument('focusout')
+    assert.equal(view.scrollY, 0)
+    if (action === 'unbind') stop()
+    else if (action === 'zoom') {
+      viewport.scale = 1.25
+      bound.emitViewport('resize')
+    } else {
+      doc.activeElement = action === 'prompt' ? prompt : { matches: (s) => s.includes('input') }
+      bound.emitDocument('focusin')
+    }
+    viewport.pageTop = view.scrollY = 120
+    t.mock.timers.tick(500)
+    assert.equal(view.scrollY, 120, action)
+    if (action !== 'unbind') stop()
+  }
 })

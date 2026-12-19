@@ -2,6 +2,13 @@
 const layoutEpsilonPx = 1
 /** Treat scale as 1 so float noise does not look like pinch-zoom. */
 const scaleEpsilon = 0.01
+/**
+ * One extra document-scroll restore after a prompt pan. iOS can re-apply the
+ * pan while the keyboard is settling; this is not an ongoing root lock.
+ */
+const promptPanRestoreMs = 400
+const composerPromptSelector = '.composer textarea'
+const otherFieldSelector = 'input, textarea, select, [contenteditable]'
 
 export interface VisualViewportMetrics {
   height: number
@@ -17,6 +24,8 @@ export interface MobileViewportFit {
   /** Document-space visual viewport top. Applied as `top` on the absolute shell. */
   pageTop: number
   inset: boolean
+  /** Equal-height focused prompt pan. Distinct from height/offset insets. */
+  promptPan?: true
 }
 
 export interface ViewportTarget {
@@ -39,6 +48,7 @@ export interface ViewportView {
   } | null
   innerHeight: number
   scrollY: number
+  scrollTo?(x: number, y: number): void
   addEventListener(type: string, listener: () => void): void
   removeEventListener(type: string, listener: () => void): void
   document?: {
@@ -46,6 +56,12 @@ export interface ViewportView {
     removeEventListener(type: string, listener: () => void): void
     activeElement?: { matches(selector: string): boolean } | null
   }
+}
+
+const idleFit: MobileViewportFit = { height: null, pageTop: 0, inset: false }
+
+function isUnitScale(scale: number): boolean {
+  return Number.isFinite(scale) && Math.abs(scale - 1) <= scaleEpsilon
 }
 
 /**
@@ -73,31 +89,32 @@ export function resolveVisualPageTop(
  * document-space `pageTop` with the unmodified visual height. Pinch-zoom
  * (`scale !== 1`) is left to the browser. Brave iOS can shrink both heights
  * together and scroll the page to reveal the prompt. Only follow that scroll
- * while the prompt is focused.
+ * while the prompt is focused. After that pan, restore document scroll when
+ * the prompt blurs so the page does not stay panned after the keyboard closes.
  */
 export function mobileViewportFit(
   metrics: VisualViewportMetrics,
   composerFocused = false,
 ): MobileViewportFit {
   const scale = metrics.scale
-  if (!Number.isFinite(scale) || Math.abs(scale - 1) > scaleEpsilon) {
-    return { height: null, pageTop: 0, inset: false }
-  }
+  if (!isUnitScale(scale)) return idleFit
   const height = metrics.height
   const layoutHeight = metrics.layoutHeight
   if (!Number.isFinite(height) || !Number.isFinite(layoutHeight) || height <= 0) {
-    return { height: null, pageTop: 0, inset: false }
+    return idleFit
   }
   const offsetTop = Number.isFinite(metrics.offsetTop) ? Math.max(0, metrics.offsetTop) : 0
   const pageTop = resolveVisualPageTop(metrics.pageTop, offsetTop, 0)
   const heightInset = height < layoutHeight - layoutEpsilonPx
   const offsetInset = offsetTop > layoutEpsilonPx
-  const promptPan = composerFocused && pageTop > layoutEpsilonPx
+  if (heightInset || offsetInset) return { height, pageTop, inset: true }
+  if (
+    composerFocused && pageTop > layoutEpsilonPx
     && Math.abs(height - layoutHeight) <= layoutEpsilonPx
-  if (!heightInset && !offsetInset && !promptPan) {
-    return { height: null, pageTop: 0, inset: false }
+  ) {
+    return { height, pageTop, inset: true, promptPan: true }
   }
-  return { height, pageTop, inset: true }
+  return idleFit
 }
 
 export function applyMobileViewportFit(target: ViewportTarget, fit: MobileViewportFit): void {
@@ -105,11 +122,14 @@ export function applyMobileViewportFit(target: ViewportTarget, fit: MobileViewpo
     target.style.removeProperty('--vv-height')
     target.style.removeProperty('--vv-offset-top')
     target.removeAttribute('data-vv-fit')
+    target.removeAttribute('data-vv-prompt-pan')
     return
   }
   target.style.setProperty('--vv-height', `${fit.height}px`)
   target.style.setProperty('--vv-offset-top', `${fit.pageTop}px`)
   target.setAttribute('data-vv-fit', '')
+  if (fit.promptPan) target.setAttribute('data-vv-prompt-pan', '')
+  else target.removeAttribute('data-vv-prompt-pan')
 }
 
 export function readVisualViewportMetrics(view: ViewportView): VisualViewportMetrics | null {
@@ -129,22 +149,50 @@ const viewportEvents = ['resize', 'scroll'] as const
 const windowEvents = ['resize', 'focus', 'orientationchange', 'scroll'] as const
 const documentEvents = ['scroll', 'focusin', 'focusout'] as const
 
-const idleFit: MobileViewportFit = { height: null, pageTop: 0, inset: false }
-
 /** Keeps `target` synced to visualViewport, window, and document geometry. */
 export function bindMobileViewport(target: ViewportTarget, view: ViewportView): () => void {
   const doc = view.document
+  let focusTop: number | undefined
+  let promptPanned = false
+  let restoreTimer: ReturnType<typeof setTimeout> | undefined
+
   const sync = (): void => {
     const metrics = readVisualViewportMetrics(view)
-    const promptFocused = doc?.activeElement?.matches('.composer textarea')
-    applyMobileViewportFit(target, metrics ? mobileViewportFit(metrics, promptFocused) : idleFit)
+    const active = doc?.activeElement
+    const promptFocused = active?.matches(composerPromptSelector)
+    const fit = metrics ? mobileViewportFit(metrics, promptFocused) : idleFit
+    applyMobileViewportFit(target, fit)
+
+    // Never compete with a new editing session or a browser zoom gesture.
+    const skipRestore = !metrics || !isUnitScale(metrics.scale)
+      || (!promptFocused && active?.matches(otherFieldSelector))
+    if (promptFocused || skipRestore) clearTimeout(restoreTimer)
+    if (promptFocused && !skipRestore) {
+      focusTop ??= Math.max(0, view.scrollY)
+      if (fit.promptPan && view.scrollY > focusTop + layoutEpsilonPx) promptPanned = true
+      return
+    }
+
+    const top = focusTop
+    focusTop = undefined
+    if (!promptPanned) return
+    promptPanned = false
+    if (skipRestore || top === undefined) return
+    // Restore only the window, not the independently scrolled conversation.
+    const restore = () => {
+      if (view.scrollY > top + layoutEpsilonPx) view.scrollTo?.(0, top)
+    }
+    restore()
+    restoreTimer = setTimeout(restore, promptPanRestoreMs)
   }
+
   sync()
   const viewport = view.visualViewport
   for (const type of viewportEvents) viewport?.addEventListener(type, sync)
   for (const type of windowEvents) view.addEventListener(type, sync)
   for (const type of documentEvents) doc?.addEventListener(type, sync)
   return () => {
+    clearTimeout(restoreTimer)
     for (const type of viewportEvents) viewport?.removeEventListener(type, sync)
     for (const type of windowEvents) view.removeEventListener(type, sync)
     for (const type of documentEvents) doc?.removeEventListener(type, sync)
