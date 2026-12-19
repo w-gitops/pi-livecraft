@@ -44,6 +44,7 @@ export interface ViewportView {
   document?: {
     addEventListener(type: string, listener: () => void): void
     removeEventListener(type: string, listener: () => void): void
+    activeElement?: { matches(selector: string): boolean } | null
   }
 }
 
@@ -70,10 +71,14 @@ export function resolveVisualPageTop(
  * iOS can shrink `visualViewport.height`, shift layout-space `offsetTop`, and
  * scroll the document so `pageTop !== offsetTop`. The shell is pinned at
  * document-space `pageTop` with the unmodified visual height. Pinch-zoom
- * (`scale !== 1`) is left to the browser. Root scroll without a visual inset
- * is not treated as a keyboard.
+ * (`scale !== 1`) is left to the browser. Brave iOS can shrink both heights
+ * together and scroll the page to reveal the prompt. Only follow that scroll
+ * while the prompt is focused.
  */
-export function mobileViewportFit(metrics: VisualViewportMetrics): MobileViewportFit {
+export function mobileViewportFit(
+  metrics: VisualViewportMetrics,
+  composerFocused = false,
+): MobileViewportFit {
   const scale = metrics.scale
   if (!Number.isFinite(scale) || Math.abs(scale - 1) > scaleEpsilon) {
     return { height: null, pageTop: 0, inset: false }
@@ -87,7 +92,9 @@ export function mobileViewportFit(metrics: VisualViewportMetrics): MobileViewpor
   const pageTop = resolveVisualPageTop(metrics.pageTop, offsetTop, 0)
   const heightInset = height < layoutHeight - layoutEpsilonPx
   const offsetInset = offsetTop > layoutEpsilonPx
-  if (!heightInset && !offsetInset) {
+  const promptPan = composerFocused && pageTop > layoutEpsilonPx
+    && Math.abs(height - layoutHeight) <= layoutEpsilonPx
+  if (!heightInset && !offsetInset && !promptPan) {
     return { height: null, pageTop: 0, inset: false }
   }
   return { height, pageTop, inset: true }
@@ -120,19 +127,20 @@ export function readVisualViewportMetrics(view: ViewportView): VisualViewportMet
 
 const viewportEvents = ['resize', 'scroll'] as const
 const windowEvents = ['resize', 'focus', 'orientationchange', 'scroll'] as const
-const documentEvents = ['scroll'] as const
+const documentEvents = ['scroll', 'focusin', 'focusout'] as const
 
 const idleFit: MobileViewportFit = { height: null, pageTop: 0, inset: false }
 
 /** Keeps `target` synced to visualViewport, window, and document geometry. */
 export function bindMobileViewport(target: ViewportTarget, view: ViewportView): () => void {
+  const doc = view.document
   const sync = (): void => {
     const metrics = readVisualViewportMetrics(view)
-    applyMobileViewportFit(target, metrics ? mobileViewportFit(metrics) : idleFit)
+    const promptFocused = doc?.activeElement?.matches('.composer textarea')
+    applyMobileViewportFit(target, metrics ? mobileViewportFit(metrics, promptFocused) : idleFit)
   }
   sync()
   const viewport = view.visualViewport
-  const doc = view.document
   for (const type of viewportEvents) viewport?.addEventListener(type, sync)
   for (const type of windowEvents) view.addEventListener(type, sync)
   for (const type of documentEvents) doc?.addEventListener(type, sync)

@@ -345,3 +345,53 @@ test('bindMobileViewport cleanup removes document and window scroll listeners', 
   assert.equal(target.props['--vv-offset-top'], undefined)
   assert.equal(target.attrs['data-vv-fit'], undefined)
 })
+
+test('Brave equal-height keyboard fits only while the composer prompt is focused', () => {
+  const target = fakeTarget()
+  const bound = fakeView({ height: 741, innerHeight: 741 })
+  const { viewport, view } = bound
+  const doc = view.document
+  assert.ok(doc)
+  const prompt = { matches: (selector: string) => selector === '.composer textarea' }
+  const stop = bindMobileViewport(target, view)
+  doc.activeElement = prompt
+  bound.emitDocument('focusin')
+  assert.equal(target.attrs['data-vv-fit'], undefined)
+
+  // Measured on Brave iOS: both heights shrink in sync; offsetTop stays zero.
+  viewport.height = view.innerHeight = 464
+  bound.emitViewport('resize')
+  assert.equal(target.attrs['data-vv-fit'], undefined)
+  viewport.pageTop = view.scrollY = 185
+  bound.emitWindow('scroll')
+  assert.equal(target.attrs['data-vv-fit'], '')
+  assert.equal(target.props['--vv-height'], '464px')
+  assert.equal(target.props['--vv-offset-top'], '185px')
+
+  doc.activeElement = null
+  bound.emitDocument('focusout')
+  assert.equal(target.attrs['data-vv-fit'], undefined)
+  assert.equal(target.props['--vv-height'], undefined)
+  assert.equal(target.props['--vv-offset-top'], undefined)
+
+  doc.activeElement = { matches: () => false }
+  bound.emitDocument('focusin')
+  assert.equal(target.attrs['data-vv-fit'], undefined)
+  doc.activeElement = prompt
+  bound.emitDocument('focusin')
+  assert.equal(target.props['--vv-height'], '464px')
+
+  viewport.scale = 1.25
+  bound.emitViewport('resize')
+  assert.equal(target.attrs['data-vv-fit'], undefined)
+  viewport.scale = 1
+  viewport.height = view.innerHeight = 741
+  viewport.pageTop = view.scrollY = 0
+  bound.emitViewport('resize')
+  assert.equal(target.attrs['data-vv-fit'], undefined)
+
+  stop()
+  assert.equal(bound.documentListeners.get('focusin')?.size, 0)
+  assert.equal(bound.documentListeners.get('focusout')?.size, 0)
+  assert.equal(target.attrs['data-vv-fit'], undefined)
+})
