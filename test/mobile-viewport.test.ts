@@ -42,6 +42,7 @@ function fakeView(options?: {
   pageTop?: number
   scale?: number
   innerHeight?: number
+  innerWidth?: number
   scrollY?: number
 }): {
   view: ViewportView
@@ -86,6 +87,7 @@ function fakeView(options?: {
   const view: ViewportView = {
     visualViewport: viewport,
     innerHeight: options?.innerHeight ?? 844,
+    innerWidth: options?.innerWidth,
     scrollY: options?.scrollY ?? 0,
     scrollTo(_x, y) {
       view.scrollY = y
@@ -466,4 +468,96 @@ test('a new focus, zoom or unbind cancels the pending window restore', (t) => {
     assert.equal(view.scrollY, 120, action)
     if (action !== 'unbind') stop()
   }
+})
+
+test('phone stale root pan is cleared before prompt focus and dismissal', () => {
+  for (const innerWidth of [390, 900]) {
+    const bound = fakeView({
+      innerWidth,
+      height: 741,
+      innerHeight: 741,
+      scrollY: 185,
+    })
+    const { view, viewport } = bound
+    const doc = view.document
+    assert.ok(doc)
+    const prompt = { matches: (selector: string) => selector === '.composer textarea' }
+    const stop = bindMobileViewport(fakeTarget(), view)
+    assert.equal(view.scrollY, 0, `init ${innerWidth}`)
+
+    viewport.pageTop = view.scrollY = 185
+    bound.emitWindow('scroll')
+    assert.equal(view.scrollY, 0, `scroll ${innerWidth}`)
+
+    viewport.pageTop = view.scrollY = 185
+    bound.emitWindow('pageshow')
+    assert.equal(view.scrollY, 0, `pageshow ${innerWidth}`)
+
+    viewport.pageTop = view.scrollY = 185
+    doc.activeElement = prompt
+    bound.emitDocument('focusin')
+    viewport.height = view.innerHeight = 464
+    bound.emitViewport('resize')
+    viewport.pageTop = view.scrollY = 185
+    bound.emitWindow('scroll')
+    doc.activeElement = null
+    bound.emitDocument('focusout')
+    assert.equal(view.scrollY, 0, `dismiss ${innerWidth}`)
+    stop()
+  }
+})
+
+test('phone idle root offset is left alone while another field is focused', () => {
+  for (const field of ['input', 'select', 'contenteditable']) {
+    const bound = fakeView({ innerWidth: 390, scrollY: 185 })
+    const { view } = bound
+    const doc = view.document
+    assert.ok(doc)
+    doc.activeElement = { matches: (selector: string) => selector.includes(field) }
+    bindMobileViewport(fakeTarget(), view)
+    assert.equal(view.scrollY, 185, field)
+    bound.emitWindow('scroll')
+    assert.equal(view.scrollY, 185, field)
+  }
+})
+
+test('desktop or unknown width keeps a closed-keyboard document scroll', () => {
+  for (const innerWidth of [undefined, 901, 1280]) {
+    const bound = fakeView({ innerWidth, height: 844, innerHeight: 844, scrollY: 185 })
+    bindMobileViewport(fakeTarget(), bound.view)
+    assert.equal(bound.view.scrollY, 185, String(innerWidth))
+    bound.emitWindow('scroll')
+    assert.equal(bound.view.scrollY, 185, String(innerWidth))
+  }
+})
+
+test('phone pinch-zoom does not reset a closed-keyboard document scroll', () => {
+  const bound = fakeView({
+    innerWidth: 390,
+    height: 400,
+    innerHeight: 844,
+    scale: 1.25,
+    scrollY: 185,
+  })
+  const { view, viewport } = bound
+  bindMobileViewport(fakeTarget(), view)
+  assert.equal(view.scrollY, 185)
+  viewport.pageTop = view.scrollY = 120
+  bound.emitViewport('resize')
+  assert.equal(view.scrollY, 120)
+})
+
+test('phone keyboard inset leaves window scroll in place', () => {
+  const bound = fakeView({
+    innerWidth: 390,
+    height: 510,
+    offsetTop: 0,
+    pageTop: 150,
+    innerHeight: 844,
+    scrollY: 150,
+  })
+  bindMobileViewport(fakeTarget(), bound.view)
+  assert.equal(bound.view.scrollY, 150)
+  bound.emitWindow('scroll')
+  assert.equal(bound.view.scrollY, 150)
 })

@@ -195,6 +195,19 @@ html[data-vv-fit] .composer textarea {
   padding-block: 8px;
 }
 @media (max-width: 900px) {
+  /* The mobile shell owns the viewport. Don't let 100vh leave a scrollable page
+     behind it when browser controls reduce the visible height. */
+  html, body {
+    overflow: hidden;
+    overscroll-behavior-y: none;
+  }
+  body {
+    min-height: 0;
+    height: 100dvh;
+  }
+  .composer textarea, .conversation {
+    overscroll-behavior-y: contain;
+  }
   /* Brave's domain strip covers the last line of the reported viewport during a prompt pan. */
   html[data-vv-prompt-pan] .app-shell {
     padding-bottom: 1.25rem;

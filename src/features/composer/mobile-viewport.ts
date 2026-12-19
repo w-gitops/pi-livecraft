@@ -2,6 +2,8 @@
 const layoutEpsilonPx = 1
 /** Treat scale as 1 so float noise does not look like pinch-zoom. */
 const scaleEpsilon = 0.01
+/** Matches the full-screen mobile shell in base.css. */
+const mobileMaxWidth = 900
 /**
  * One extra document-scroll restore after a prompt pan. iOS can re-apply the
  * pan while the keyboard is settling; this is not an ongoing root lock.
@@ -47,6 +49,7 @@ export interface ViewportView {
     removeEventListener(type: string, listener: () => void): void
   } | null
   innerHeight: number
+  innerWidth?: number
   scrollY: number
   scrollTo?(x: number, y: number): void
   addEventListener(type: string, listener: () => void): void
@@ -146,7 +149,7 @@ export function readVisualViewportMetrics(view: ViewportView): VisualViewportMet
 }
 
 const viewportEvents = ['resize', 'scroll'] as const
-const windowEvents = ['resize', 'focus', 'orientationchange', 'scroll'] as const
+const windowEvents = ['resize', 'focus', 'orientationchange', 'scroll', 'pageshow'] as const
 const documentEvents = ['scroll', 'focusin', 'focusout'] as const
 
 /** Keeps `target` synced to visualViewport, window, and document geometry. */
@@ -164,18 +167,26 @@ export function bindMobileViewport(target: ViewportTarget, view: ViewportView): 
     applyMobileViewportFit(target, fit)
 
     // Never compete with a new editing session or a browser zoom gesture.
+    const mobile = view.innerWidth !== undefined && view.innerWidth <= mobileMaxWidth
     const skipRestore = !metrics || !isUnitScale(metrics.scale)
       || (!promptFocused && active?.matches(otherFieldSelector))
     if (promptFocused || skipRestore) clearTimeout(restoreTimer)
     if (promptFocused && !skipRestore) {
-      focusTop ??= Math.max(0, view.scrollY)
+      // A drag immediately before focus must not become the keyboard's return position.
+      focusTop ??= mobile ? 0 : Math.max(0, view.scrollY)
       if (fit.promptPan && view.scrollY > focusTop + layoutEpsilonPx) promptPanned = true
       return
     }
 
     const top = focusTop
     focusTop = undefined
-    if (!promptPanned) return
+    if (!promptPanned) {
+      // iOS may restore a document offset even when CSS prevents user scrolling.
+      if (mobile && !skipRestore && !fit.inset && view.scrollY > layoutEpsilonPx) {
+        view.scrollTo?.(0, 0)
+      }
+      return
+    }
     promptPanned = false
     if (skipRestore || top === undefined) return
     // Restore only the window, not the independently scrolled conversation.
