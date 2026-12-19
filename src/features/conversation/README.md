@@ -78,7 +78,7 @@ Every diagram family disables Mermaid's `useMaxWidth`, which keeps its natural w
 
 Messages and tool calls expose contextual actions through explicit composition rather than a registry. `DefaultMessageCard` in `MessageCard.tsx` owns actions on ordinary messages; `ToolCallCard.tsx` owns actions on tool calls. Both reuse the `.conversation-actions` styles in `conversation-actions.css`, which reveal actions on hover or keyboard focus and keep them visible on touch devices. Unknown custom messages rendered by `DefaultCustomMessage` do not currently expose this surface.
 
-Action components are implementations, not the extension contract. `CopyButton.tsx` uses the browser Clipboard API, while `OpenFileButton.tsx` delegates to the local backend so the operating system can launch the file. Both report failures through `onError` and expose accessible labels through the shared `Tooltip` component.
+`CopyButton.tsx` copies plain text locally. Touch uses the browser's native copy event during the tap, falling back to the Clipboard API; desktop tries the Clipboard API first. Code blocks also offer **Select all** on touch to select the whole source without dragging across screens. If both copy methods fail, the code opens selected in a read-only dialog. `OpenFileButton.tsx` delegates to the local backend so the operating system can launch the file. Both actions report failures through `onError` and expose accessible labels through the shared `Tooltip` component.
 
 - Text messages expose one copy action when `visibleText()` returns content.
 - Forkable user messages expose an action that starts a Pi fork before that prompt, refreshes the

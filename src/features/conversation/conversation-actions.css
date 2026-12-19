@@ -74,6 +74,44 @@ pre.conversation-code-block {
 .conversation-code-actions .conversation-action-button {
   background: var(--surface-raised);
 }
+.conversation-action-button .copy-success {
+  color: var(--success);
+}
+.conversation-code-actions .select-code, .code-copy-label {
+  display: none;
+}
+.manual-code-copy {
+  width: min(34rem, 100% - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.manual-code-copy::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+.manual-code-copy p {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.manual-code-copy textarea {
+  display: block;
+  width: 100%;
+  height: min(36dvh, 16rem);
+  resize: none;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: 16px/1.5 ui-monospace, monospace;
+  -webkit-user-select: text;
+  user-select: text;
+}
 .conversation-code-block:hover > .conversation-code-actions,
 .conversation-code-block:focus-within > .conversation-code-actions {
   opacity: 1;
@@ -194,7 +232,54 @@ pre.conversation-code-block {
     padding-right: 16px;
   }
 }
-@media (hover: none) {
+@media (hover: none), (pointer: coarse) {
+  /* Keep actions in reach while reading long snippets. Only the code scrolls horizontally. */
+  .content pre.conversation-code-block {
+    display: flex;
+    flex-direction: column;
+    padding: 0 12px 12px;
+    overflow: visible;
+  }
+  pre.conversation-code-block > code {
+    min-width: 0;
+    overflow-x: auto;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  pre .conversation-code-actions {
+    position: sticky;
+    top: 0;
+    right: auto;
+    order: -1;
+    justify-content: flex-end;
+    margin: 0 -12px 8px;
+    padding: 5px 6px;
+    border-radius: 8px 8px 0 0;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-raised);
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  pre .conversation-code-actions .conversation-action-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: auto;
+    min-width: 36px;
+    height: 36px;
+    padding-inline: 9px;
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  pre .code-copy-label {
+    display: inline;
+  }
+  .manual-code-copy .modal-actions button {
+    min-height: 40px;
+    font-size: 14px;
+  }
   .conversation-actions,
   .conversation-code-actions {
     opacity: 1;

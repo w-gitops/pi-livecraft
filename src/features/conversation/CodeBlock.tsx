@@ -12,7 +12,10 @@ export function CopyablePre({ children, onError }: CodeBlockProps) {
   return (
     <pre className='conversation-code-block' ref={ref}>
       {children}
-      <CodeBlockActions onError={onError} value={() => ref.current?.textContent ?? ''} />
+      <CodeBlockActions
+        onError={onError}
+        value={() => ref.current?.querySelector('code')?.textContent ?? ''}
+      />
     </pre>
   )
 }
@@ -27,7 +30,7 @@ export function CodeBlockActions(
   return (
     <span className='conversation-code-actions' onClick={(event) => event.stopPropagation()}>
       {children}
-      <CopyButton label='Copy code' onError={onError} value={value} />
+      <CopyButton code label='Copy code' onError={onError} value={value} />
     </span>
   )
 }
