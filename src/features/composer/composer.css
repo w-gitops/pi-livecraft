@@ -60,6 +60,97 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+.composer-files {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 8px 16px 2px;
+}
+.composer-file {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  flex: 0 0 min(220px, 80%);
+  min-width: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 8px 22px 8px 10px;
+  background: color-mix(in srgb, var(--canvas) 70%, var(--surface));
+}
+.composer-file strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-file span {
+  overflow: hidden;
+  color: var(--muted);
+  font: 10px/1.4 ui-monospace, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-file button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1;
+}
+.composer-file button:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.composer-file button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.composer-file button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+.composer-attachments {
+  display: contents;
+}
+html[data-vv-fit] .composer-attachments {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 8px 12px 2px;
+}
+html[data-vv-fit] .composer-attachments > div {
+  flex: 0 0 auto;
+  overflow: visible;
+  padding: 0;
+}
+html[data-vv-fit] .composer-file {
+  flex-basis: 160px;
+}
+html[data-vv-fit] .composer-image {
+  width: 56px;
+  height: 40px;
+}
+.composer-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .composer textarea {
   display: block;
   width: 100%;
@@ -506,8 +597,10 @@
   white-space: nowrap;
 }
 .composer-primary-actions {
+  position: relative;
   display: flex;
   align-items: center;
+  flex: 0 0 auto;
   gap: 6px;
 }
 .composer-select {

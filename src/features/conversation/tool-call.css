@@ -109,6 +109,64 @@
   color: currentColor;
   font: 10px ui-monospace, monospace;
 }
+.tool-call-chevron {
+  display: block;
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+  transition: transform 180ms ease;
+}
+.tool-call-chevron.open {
+  transform: rotate(90deg);
+}
+.tool-call.summarized .tool-call-heading {
+  min-height: 36px;
+  padding-right: 92px;
+  gap: 8px;
+}
+.tool-call-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  font: 12.5px/1.4 ui-sans-serif, system-ui, sans-serif;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tool-call-summary strong {
+  font-weight: 650;
+}
+.tool-call-summary-detail {
+  max-height: 240px;
+  margin: 0;
+  overflow: auto;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+  padding: 9px 10px;
+  background: color-mix(
+    in srgb,
+    var(--accent) 2%,
+    color-mix(in srgb, var(--surface) 97%, var(--canvas))
+  );
+  color: inherit;
+  font: 11px/1.5 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+@media (max-width: 480px) {
+  .tool-call.summarized {
+    margin-bottom: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool-call-chevron {
+    transition: none;
+  }
+}
 .tool-call-spinner {
   display: inline-block;
   width: 11px;

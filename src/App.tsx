@@ -123,8 +123,8 @@ const emptyAgentOptions: string[] = []
 const conversationViewDetails = {
   simple: { label: 'Simplified view', description: 'Messages only, without tool calls' },
   'semi-detailed': {
-    label: 'Semi-detailed view',
-    description: 'Tool headers only; click one to expand it',
+    label: 'Tool summaries',
+    description: 'Short tool summaries; tap one for input and output',
   },
   detailed: { label: 'Detailed view', description: 'Visible calls with expandable preview' },
 } as const
@@ -163,9 +163,10 @@ function App() {
     if (stored === 'detailed' || stored === 'simple-expanded') return 'detailed'
     if (stored === 'semi-detailed') return 'semi-detailed'
     if (stored === 'simple') return 'simple'
-    return window.localStorage.getItem('pi-livecraft.detailed-view') === 'false'
-      ? 'simple'
-      : 'detailed'
+    const legacy = window.localStorage.getItem('pi-livecraft.detailed-view')
+    if (legacy === 'false') return 'simple'
+    if (legacy === 'true') return 'detailed'
+    return 'semi-detailed'
   })
   const conversationViewDetail = conversationViewDetails[conversationView]
 

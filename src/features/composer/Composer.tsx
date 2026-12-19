@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
   type ClipboardEvent as ReactClipboardEvent,
   type FormEvent,
 } from 'react'
@@ -17,6 +18,16 @@ import type {
   SessionSummary,
 } from '../../../shared/types.ts'
 import { maxComposerImages, prepareComposerImage, type ComposerImage } from './composer-images.ts'
+import {
+  assembleComposerMessage,
+  composerFileInputAccept,
+  composerFileSnippet,
+  maxComposerFiles,
+  maxComposerFilesTotalBytes,
+  planComposerAttachments,
+  readComposerTextFile,
+  type ComposerTextFile,
+} from './composer-files.ts'
 import {
   dictationSupported,
   startDictation,
@@ -144,6 +155,7 @@ export const Composer = memo(function Composer({
   const draftStorageKey = `pi-livecraft.composer-draft.${session.id}`
   const [message, setMessage] = useState(() => readComposerDraft(draftStorageKey))
   const [images, setImages] = useState<ComposerImage[]>([])
+  const [files, setFiles] = useState<ComposerTextFile[]>([])
   const [preparingImages, setPreparingImages] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [improving, setImproving] = useState(false)
@@ -171,6 +183,13 @@ export const Composer = memo(function Composer({
   const modelTriggerRef = useRef<HTMLButtonElement>(null)
   const thinkingTriggerRef = useRef<HTMLButtonElement>(null)
   const draftPersistTimerRef = useRef<number>(0)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const pickGenerationRef = useRef(0)
+  const preparingCountRef = useRef(0)
+  const imagesRef = useRef(images)
+  imagesRef.current = images
+  const filesRef = useRef(files)
+  filesRef.current = files
   const [slashOpen, setSlashOpen] = useState(false)
   const [slashFilter, setSlashFilter] = useState('')
   const [slashIndex, setSlashIndex] = useState(-1)
@@ -253,6 +272,13 @@ export const Composer = memo(function Composer({
     textareaRef.current?.focus()
     onDraftApplied?.(draftRequest.id)
   }, [draftRequest, onDraftApplied])
+
+  // Drop in-flight picker work when the session unmounts so a late result cannot land on the next draft.
+  useEffect(() => {
+    return () => {
+      pickGenerationRef.current += 1
+    }
+  }, [])
 
   // Stop a forgotten recording so it cannot produce an unbounded clip.
   // oxlint-disable react-hooks/exhaustive-deps
@@ -400,18 +426,25 @@ export const Composer = memo(function Composer({
     event.preventDefault()
     if (dictating === 'transcribing') return
     const draft = dictating === 'recording' ? await transcribeDraft() : messageRef.current
-    const nextMessage = draft.trim()
-    if (preparingImages || (!nextMessage && images.length === 0)) return
+    const trimmed = draft.trim()
+    if (preparingImages || (!trimmed && images.length === 0 && files.length === 0)) return
+    const isCommand = isCommandDraft(trimmed, allCommands)
+    if (isCommand && files.length > 0) {
+      onError('Remove the text files before running a slash command.')
+      return
+    }
     if (images.length > 0 && !supportsImages) {
       onError('The selected model does not accept images.')
       return
     }
+    const nextMessage = assembleComposerMessage(trimmed, files)
     setSubmitting(true)
     setSuggestion(undefined)
     setDraftMessage('')
     setImages([])
+    setFiles([])
     try {
-      if (isCompactCommandDraft(nextMessage)) {
+      if (isCompactCommandDraft(trimmed)) {
         // Pi answers a compact command only once summarization ends. Awaiting it here would keep
         // `submitting` true and lock the draft for the whole compaction.
         void onCommand({ type: 'compact' }).catch(onError)
@@ -421,11 +454,12 @@ export const Composer = memo(function Composer({
         nextMessage,
         images.map(({ data, mimeType }) => ({ type: 'image', data, mimeType })),
         behavior,
-        commandPending,
+        isCommand,
       )
     } catch (cause) {
-      setDraftMessage(nextMessage)
+      setDraftMessage(trimmed)
       setImages(images)
+      setFiles(files)
       onError(cause)
     } finally {
       setSubmitting(false)
@@ -516,10 +550,10 @@ export const Composer = memo(function Composer({
 
   /** Prepares pasted images locally to bound the HTTP body and context sent to the model. */
   async function handlePaste(event: ReactClipboardEvent<HTMLTextAreaElement>): Promise<void> {
-    const files = Array.from(event.clipboardData.files).filter((file) =>
+    const pastedFiles = Array.from(event.clipboardData.files).filter((file) =>
       file.type.startsWith('image/')
     )
-    if (files.length === 0 || submitting) return
+    if (pastedFiles.length === 0 || submitting) return
     event.preventDefault()
     const pastedText = event.clipboardData.getData('text/plain')
     const { selectionEnd, selectionStart } = event.currentTarget
@@ -533,17 +567,97 @@ export const Composer = memo(function Composer({
       onError(`A message can contain at most ${maxComposerImages} images.`)
       return
     }
-    setPreparingImages(true)
+    beginPreparing()
     try {
-      const prepared = await Promise.all(files.slice(0, remaining).map(prepareComposerImage))
+      const prepared = await Promise.all(pastedFiles.slice(0, remaining).map(prepareComposerImage))
       const accepted = prepared.filter((image): image is ComposerImage => image !== null)
       setImages((current) => [...current, ...accepted].slice(0, maxComposerImages))
-      if (accepted.length !== files.length)
+      if (accepted.length !== pastedFiles.length)
         onError(`Some images could not be prepared (maximum: ${maxComposerImages}).`)
     } catch (cause) {
       onError(cause)
     } finally {
-      setPreparingImages(false)
+      endPreparing()
+    }
+  }
+
+  function beginPreparing(): void {
+    preparingCountRef.current += 1
+    setPreparingImages(true)
+  }
+
+  function endPreparing(): void {
+    preparingCountRef.current = Math.max(0, preparingCountRef.current - 1)
+    if (preparingCountRef.current === 0) setPreparingImages(false)
+  }
+
+  /** Opens the native picker: Photo Library / Files on mobile, no capture so the camera is not forced. */
+  function openAttachmentPicker(): void {
+    fileInputRef.current?.click()
+  }
+
+  /**
+   * Loads picked images through the paste compression path and UTF-8 documents as removable chips.
+   * Cancelled dialogs and stale picks leave the draft untouched.
+   */
+  async function handleAttachmentChange(event: ChangeEvent<HTMLInputElement>): Promise<void> {
+    const picked = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    if (submitting || picked.length === 0) return
+
+    const generation = ++pickGenerationRef.current
+    const currentFiles = filesRef.current
+    const plan = planComposerAttachments(picked, {
+      imageCount: imagesRef.current.length,
+      fileCount: currentFiles.length,
+      fileBytes: currentFiles.reduce((sum, file) => sum + file.bytes, 0),
+      maxImages: maxComposerImages,
+    })
+    if (plan.images.length === 0 && plan.texts.length === 0) {
+      for (const error of plan.errors) onError(error)
+      return
+    }
+
+    beginPreparing()
+    try {
+      const loaded: ComposerTextFile[] = []
+      for (const file of plan.texts) {
+        if (generation !== pickGenerationRef.current) return
+        const result = await readComposerTextFile(file)
+        if (result.ok === true) loaded.push(result.file)
+        else plan.errors.push(result.reason)
+      }
+
+      let acceptedImages: ComposerImage[] = []
+      if (plan.images.length > 0) {
+        const prepared = await Promise.all(plan.images.map(prepareComposerImage))
+        acceptedImages = prepared.filter((image): image is ComposerImage => image !== null)
+        if (acceptedImages.length !== plan.images.length) {
+          plan.errors.push(`Some images could not be prepared (maximum: ${maxComposerImages}).`)
+        }
+      }
+
+      if (generation !== pickGenerationRef.current) return
+      if (acceptedImages.length > 0) {
+        setImages((current) => [...current, ...acceptedImages].slice(0, maxComposerImages))
+      }
+      if (loaded.length > 0) {
+        setFiles((current) => {
+          const next = [...current]
+          for (const file of loaded) {
+            if (next.length >= maxComposerFiles) break
+            const used = next.reduce((sum, item) => sum + item.bytes, 0)
+            if (used + file.bytes > maxComposerFilesTotalBytes) break
+            next.push(file)
+          }
+          return next
+        })
+      }
+      for (const error of plan.errors) onError(error)
+    } catch (cause) {
+      if (generation === pickGenerationRef.current) onError(cause)
+    } finally {
+      endPreparing()
     }
   }
 
@@ -572,24 +686,54 @@ export const Composer = memo(function Composer({
       onSubmit={(event) => void submit(event)}
       ref={formRef}
     >
-      {images.length > 0 && (
-        <div aria-label='Images to send' className='composer-images'>
-          {images.map((image, index) => (
-            <div className='composer-image' key={image.id}>
-              <img
-                alt={`Image ${index + 1} to send`}
-                src={`data:${image.mimeType};base64,${image.data}`}
-              />
-              <button
-                aria-label={`Remove image ${index + 1}`}
-                disabled={submitting}
-                onClick={() => setImages((current) => current.filter(({ id }) => id !== image.id))}
-                type='button'
-              >
-                ×
-              </button>
+      {(images.length > 0 || files.length > 0) && (
+        <div className='composer-attachments'>
+          {images.length > 0 && (
+            <div aria-label='Images to send' className='composer-images'>
+              {images.map((image, index) => (
+                <div className='composer-image' key={image.id}>
+                  <img
+                    alt={`Image ${index + 1} to send`}
+                    src={`data:${image.mimeType};base64,${image.data}`}
+                  />
+                  <button
+                    aria-label={`Remove image ${index + 1}`}
+                    disabled={submitting}
+                    onClick={() =>
+                      setImages((current) => current.filter(({ id }) => id !== image.id))}
+                    type='button'
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
+          {files.length > 0 && (
+            <div aria-label='Text files to send as labeled contents' className='composer-files'>
+              {files
+                .map(({ id, name, content }) => {
+                  const remove = () =>
+                    setFiles((current) =>
+                      current.filter((file) => file.id !== id)
+                    )
+                  return (
+                    <div className='composer-file' key={id}>
+                      <strong title={name}>{name}</strong>
+                      <span>{composerFileSnippet(content)}</span>
+                      <button
+                        aria-label={`Remove ${name}`}
+                        disabled={submitting}
+                        onClick={remove}
+                        type='button'
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )
+                })}
+            </div>
+          )}
         </div>
       )}
       {slashOpen && filteredCommands.length > 0 && (
@@ -791,6 +935,32 @@ export const Composer = memo(function Composer({
             </Tooltip>
           </div>
           <div className='composer-primary-actions'>
+            <input
+              accept={composerFileInputAccept}
+              aria-hidden='true'
+              className='composer-file-input'
+              multiple
+              onChange={(event) => void handleAttachmentChange(event)}
+              ref={fileInputRef}
+              tabIndex={-1}
+              type='file'
+            />
+            <Tooltip
+              hint='Choose images or UTF-8 text files. Text files are sent in the message. PDFs are not supported.'
+              label='Attach photos or files'
+            >
+              <button
+                aria-label='Attach photos or files'
+                className='icon-button attach'
+                disabled={submitting || preparingImages}
+                onClick={openAttachmentPicker}
+                type='button'
+              >
+                <svg aria-hidden='true' viewBox='0 0 16 16'>
+                  <path d='M4.5 9.4V5.2a3.3 3.3 0 1 1 6.6 0v6.2a4.4 4.4 0 1 1-8.8 0V6.7a.8.8 0 0 1 1.6 0v4.7a2.8 2.8 0 1 0 5.6 0V5.2a1.7 1.7 0 1 0-3.4 0v4.2a.8.8 0 0 1-1.6 0Z' />
+                </svg>
+              </button>
+            </Tooltip>
             {running && (
               <Tooltip label='Stop generation'>
                 <button
@@ -841,7 +1011,8 @@ export const Composer = memo(function Composer({
                 aria-label={commandPending ? 'Run command' : 'Send message'}
                 className={`icon-button send${commandPending ? ' command' : ''}`}
                 disabled={submitting || preparingImages || dictating === 'transcribing'
-                  || (!message.trim() && images.length === 0 && dictating !== 'recording')}
+                  || (!message.trim() && images.length === 0 && files.length === 0
+                    && dictating !== 'recording')}
                 type='submit'
               >
                 {commandPending

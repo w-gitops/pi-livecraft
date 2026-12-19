@@ -20,6 +20,7 @@ import {
 } from './tool-presentation.ts'
 import { ToolCallContent, ToolCallPreview } from './ToolCallOutput.tsx'
 import { toolContentText } from './tool-protocol.ts'
+import { toolCallSummary } from './tool-summary.ts'
 
 export { Markdown } from './Markdown.tsx'
 
@@ -131,7 +132,10 @@ export const ToolCallCard = memo(function ToolCallCard({
   const displayedCommand = bashCommandMatch && commandText
     ? commandText.slice(bashCommandMatch[0].length).trimStart()
     : commandText
-  const tooltip = formatToolCallTooltip(
+  const summary = semiDetailed && hasResult
+    ? toolCallSummary({ args, hasResult, interrupted, name: toolName, repositoryRoot, resultError })
+    : undefined
+  const tooltip = summary?.text ?? formatToolCallTooltip(
     presentation.headerDetail?.title ?? input,
     inputLength,
     hasResult ? outputLength : undefined,
@@ -198,9 +202,10 @@ export const ToolCallCard = memo(function ToolCallCard({
       className={`tool-call${animateLiveChanges && streaming ? ' entering' : ''}${
         contentError ? ' error' : ''
       }${interrupted ? ' interrupted' : ''}${semiDetailed ? ' semi-detailed' : ''}${
-        targeted ? ' conversation-target' : ''
-      }`}
+        summary ? ' summarized' : ''
+      }${targeted ? ' conversation-target' : ''}`}
       data-tool-call-id={id}
+      data-tool-summary={summary?.text}
       ref={cardRef}
     >
       <Tooltip label={tooltip}>
@@ -211,65 +216,91 @@ export const ToolCallCard = memo(function ToolCallCard({
           onClick={activate}
           type='button'
         >
-          <span aria-hidden='true'>⌘</span>
-          <span>
-            <strong aria-label={tooltip}>{headingName}</strong>
-          </span>
-          {presentation.headerDetail && displayedCommand && (
-            <span className='tool-call-command'>
-              <code aria-label={`Full command: ${presentation.headerDetail.title}`}>
-                {displayedCommand}
-              </code>
-              {fileIcon && (
-                <span
+          {summary
+            ? (
+              <>
+                <svg
                   aria-hidden='true'
-                  className='tool-call-file-icon'
-                  data-color={fileIcon.color}
+                  className={`tool-call-chevron${semiExpanded ? ' open' : ''}`}
+                  viewBox='0 0 16 16'
                 >
-                  {fileIcon.glyph}
+                  <path
+                    d='M6 3.5 11 8l-5 4.5'
+                    fill='none'
+                    stroke='currentColor'
+                    strokeLinecap='round'
+                    strokeLinejoin='round'
+                    strokeWidth='1.75'
+                  />
+                </svg>
+                <span className='tool-call-summary'>
+                  <strong aria-label={summary.text}>{summary.text}</strong>
                 </span>
-              )}
-            </span>
-          )}
-          {presentation.headerDetail?.suffix && (
-            <span className='tool-call-range'>
-              <code aria-label={`Read range: ${presentation.headerDetail.suffix}`}>
-                {presentation.headerDetail.suffix}
-              </code>
-            </span>
-          )}
-          <small
-            aria-label={hasResult && !contentError
-              ? resolvedSizeLabel
-              : partialOutput
-              ? `Output: ${partialOutputLineLabel} so far`
-              : undefined}
-          >
-            {active && presentation.pendingDetail && `${presentation.pendingDetail} · `}
-            {hasResult
-              ? contentError
-                ? 'Failed'
-                : (
-                  <span aria-hidden='true'>
-                    ↘ {inputLength} car. · ↗ {outputLength} car.
-                    {durationLabel && ` · ⏱ ${durationLabel}`}
+              </>
+            )
+            : (
+              <>
+                <span aria-hidden='true'>⌘</span>
+                <span>
+                  <strong aria-label={tooltip}>{headingName}</strong>
+                </span>
+                {presentation.headerDetail && displayedCommand && (
+                  <span className='tool-call-command'>
+                    <code aria-label={`Full command: ${presentation.headerDetail.title}`}>
+                      {displayedCommand}
+                    </code>
+                    {fileIcon && (
+                      <span
+                        aria-hidden='true'
+                        className='tool-call-file-icon'
+                        data-color={fileIcon.color}
+                      >
+                        {fileIcon.glyph}
+                      </span>
+                    )}
                   </span>
-                )
-              : interrupted
-              ? 'Generation interrupted'
-              : streaming
-              ? 'Generating…'
-              : partialOutput
-              ? <span aria-hidden='true'>↗ {partialOutputLineLabel}</span>
-              : 'In progress…'}
-            {active && (
-              <span
-                aria-label={streaming ? 'Arguments are being generated' : 'Tool in progress'}
-                className='spinner tool-call-spinner'
-                role='status'
-              />
+                )}
+                {presentation.headerDetail?.suffix && (
+                  <span className='tool-call-range'>
+                    <code aria-label={`Read range: ${presentation.headerDetail.suffix}`}>
+                      {presentation.headerDetail.suffix}
+                    </code>
+                  </span>
+                )}
+                <small
+                  aria-label={hasResult && !contentError
+                    ? resolvedSizeLabel
+                    : partialOutput
+                    ? `Output: ${partialOutputLineLabel} so far`
+                    : undefined}
+                >
+                  {active && presentation.pendingDetail && `${presentation.pendingDetail} · `}
+                  {hasResult
+                    ? contentError
+                      ? 'Failed'
+                      : (
+                        <span aria-hidden='true'>
+                          ↘ {inputLength} car. · ↗ {outputLength} car.
+                          {durationLabel && ` · ⏱ ${durationLabel}`}
+                        </span>
+                      )
+                    : interrupted
+                    ? 'Generation interrupted'
+                    : streaming
+                    ? 'Generating…'
+                    : partialOutput
+                    ? <span aria-hidden='true'>↗ {partialOutputLineLabel}</span>
+                    : 'In progress…'}
+                  {active && (
+                    <span
+                      aria-label={streaming ? 'Arguments are being generated' : 'Tool in progress'}
+                      className='spinner tool-call-spinner'
+                      role='status'
+                    />
+                  )}
+                </small>
+              </>
             )}
-          </small>
         </button>
       </Tooltip>
       <div className='conversation-actions tool-call-actions'>
@@ -344,14 +375,19 @@ export const ToolCallCard = memo(function ToolCallCard({
                 )}
             </>
           )}
-          {hasResult && (
+          {summary && semiExpanded && (
+            <pre className='tool-call-summary-detail' data-tool-raw-detail>
+              {input}
+            </pre>
+          )}
+          {hasResult && showDetails && (
             <div className={animateLiveChanges ? 'tool-call-result entering' : 'tool-call-result'}>
               {expanded
                 ? (
                   <ToolCallContent
                     call={{ name: toolName, args }}
                     content={content}
-                    onCollapse={() => setExpanded(false)}
+                    onCollapse={activate}
                     renderingCode={renderingCode}
                     resultDetails={resultDetails}
                     showEditDiff={!contentError}

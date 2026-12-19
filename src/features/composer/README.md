@@ -16,9 +16,10 @@ All data arrives through props. The Composer never calls the backend directly.
 
 | Module | Purpose |
 |---|---|
-| `Composer.tsx` | Form, textarea, images, slash-commands, send/stop, assembly |
+| `Composer.tsx` | Form, textarea, images, file chips, slash-commands, send/stop, assembly |
 | `composer.css` | All composer styles |
 | `composer-images.ts` | Image paste, resize, compress (`maxComposerImages` = 4) |
+| `composer-files.ts` | Attachment picker classification, UTF-8 reads, labeled send text |
 | `composer-dictation.ts` | Microphone recording, `pi-livecraft.dictation` preferences |
 | `DictationSetupDialog.tsx` | Guided whisper.cpp setup: prerequisite checklist, copiable command, model download |
 | `composer-utils.ts` | Label/token formatting, command detection, compact-command fallback, prompt delivery mapping, draft loading, `isObject` |
@@ -37,8 +38,18 @@ All data arrives through props. The Composer never calls the backend directly.
 
 ## Internal state
 
-- `message`, `images` — the draft; persisted to `localStorage` per session
-  (`pi-livecraft.composer-draft.<sessionId>`).
+- `message`, `images`, `files` — the draft. Text is persisted to `localStorage` per session
+  (`pi-livecraft.composer-draft.<sessionId>`). Images and text-file chips stay in memory for
+  the mounted session (App remounts `Composer` with `key={session.id}`).
+- Attachment picker — a visible paperclip in `composer-primary-actions` (beside Send, not in
+  the horizontally scrolling mobile tool list) opens a native multi-file input. There is no
+  `capture` attribute, so mobile OS pickers can offer Photo Library and Files instead of
+  forcing the camera. Images reuse paste compression, the 4-image cap, model checks on send,
+  thumbnails, and removal. UTF-8 text documents become removable chips whose full contents
+  are appended as labeled blocks at send (`----- attached: name -----`). The file name or a
+  fakepath is never the payload. PDF and other binaries, plus oversize files, are rejected
+  before they are read into the prompt (8 files, 256 KB each, 512 KB total). Cancelled picks
+  and stale async results leave the draft unchanged. Picking never auto-submits.
 - `slashOpen`, `slashFilter`, `slashIndex` — slash-command popover.
 - `openSelect` — which dropdown (agent/model/thinking) is open.
 - Goal mode delegates to the [`pi-goal`](https://github.com/Michaelliv/pi-goal) extension and stays hidden when it is not installed. The toggle arms the next message as `/goal <objective>`; the extension owns persistence, continuation, budgets, and completion. Livecraft reads the goal back from the visible `pi-goal-event` custom messages (`details.goal`), so a goal started from the Pi TUI also appears here. The banner shows the objective while the goal is active or paused, sends `/goal resume` or `/goal clear`, and disappears when the extension reports completion or clearing. The banner reads transcript messages, so the selected conversation is re-read whenever pi-goal republishes its status bar: a clear, a completion, or a pause that starts no turn would otherwise leave a stale goal on screen.
@@ -48,7 +59,7 @@ All data arrives through props. The Composer never calls the backend directly.
 - `submitting` — prevents double-send while a command is being accepted. A `/compact`
   command is dispatched without holding it: Pi answers only when summarization ends, and the
   draft stays editable during the compaction.
-- `preparingImages` — blocks send while clipboard images are being converted.
+- `preparingImages` — blocks send while clipboard or picker images/files are being converted.
 - `improving`, `improvePreset`, `suggestion` — isolated rewrite request and explicit comparison.
 - `previewingPrompt`, `savedPrompts`, `promptSave`, `savingPrompt` — prompt preview and save flow.
 - `dictating` — `idle`, `recording`, or `transcribing`; the microphone button and

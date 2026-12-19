@@ -126,9 +126,92 @@ button:disabled, select:disabled {
   display: grid;
   grid-template-columns: var(--workspace-sidebar-width, 272px) minmax(0, 1fr);
   height: 100dvh;
+  min-height: 0;
   overflow: hidden;
   background: var(--canvas);
   color: var(--ink);
+}
+/* iOS keyboard: --vv-height is visualViewport.height; --vv-offset-top is applied
+   only as `top`. Do not subtract the offset from the height as well. */
+html[data-vv-fit] {
+  overflow: hidden;
+}
+html[data-vv-fit] body {
+  overflow: hidden;
+}
+html[data-vv-fit] .app-shell {
+  position: fixed;
+  top: var(--vv-offset-top, 0px);
+  left: 0;
+  width: 100%;
+  height: var(--vv-height);
+}
+html[data-vv-fit] .workspace {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  grid-template-rows: minmax(4.5rem, 1fr) auto;
+}
+html[data-vv-fit] .conversation-shell {
+  min-height: 4.5rem;
+}
+html[data-vv-fit] .composer-area {
+  min-height: 0;
+  max-height: calc(var(--vv-height) * 0.46);
+}
+html[data-vv-fit] .composer {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--vv-height) * 0.46 - 8px);
+  margin-bottom: 8px;
+}
+html[data-vv-fit] .composer-footer {
+  flex: 0 0 auto;
+}
+html[data-vv-fit] .prompt-suggestion {
+  min-height: 0;
+  overflow-y: auto;
+}
+html[data-vv-fit] .sidebar {
+  min-height: 0;
+  max-height: min(7rem, calc(var(--vv-height) * 0.22));
+  overflow: auto;
+}
+html[data-vv-fit] .right-sidebar {
+  max-height: min(6rem, calc(var(--vv-height) * 0.20));
+}
+html[data-vv-fit] .workspace-sections {
+  max-height: min(6.5rem, calc(var(--vv-height) * 0.22));
+}
+html[data-vv-fit] .composer textarea {
+  min-height: 44px;
+  max-height: min(400px, calc(var(--vv-height) * 0.22));
+  padding-block: 8px;
+}
+@media (max-width: 900px) {
+  /* In the short viewport, tools must not occupy space below the prompt. */
+  html[data-vv-fit] .workspace {
+    order: 2;
+  }
+  html[data-vv-fit] .right-sidebar {
+    flex-direction: column;
+    order: 1;
+  }
+  html[data-vv-fit] .right-sidebar-rail {
+    flex: 0 0 auto;
+    flex-direction: row;
+    order: -1;
+    overflow-x: auto;
+  }
+  html[data-vv-fit] .rail-tab {
+    flex: 0 0 48px;
+    height: 40px;
+  }
+}
+@media (max-width: 480px) {
+  .app-shell .composer textarea {
+    font-size: 16px;
+  }
 }
 .app-shell.right-sidebar-visible {
   grid-template-columns:
