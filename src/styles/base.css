@@ -131,16 +131,20 @@ button:disabled, select:disabled {
   background: var(--canvas);
   color: var(--ink);
 }
-/* iOS keyboard: --vv-height is visualViewport.height; --vv-offset-top is applied
-   only as `top`. Do not subtract the offset from the height as well. */
+/* iOS keyboard: pin the shell in document space. --vv-height is the unmodified
+   visualViewport.height; --vv-offset-top is visualViewport.pageTop (fallback
+   scrollY+offsetTop). Absolute avoids iOS position:fixed (WebKit #297779).
+   overscroll-behavior stops root chaining; .conversation still scrolls. */
 html[data-vv-fit] {
   overflow: hidden;
+  overscroll-behavior: none;
 }
 html[data-vv-fit] body {
   overflow: hidden;
+  overscroll-behavior: none;
 }
 html[data-vv-fit] .app-shell {
-  position: fixed;
+  position: absolute;
   top: var(--vv-offset-top, 0px);
   left: 0;
   width: 100%;

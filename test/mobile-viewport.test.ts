@@ -4,6 +4,8 @@ import {
   applyMobileViewportFit,
   bindMobileViewport,
   mobileViewportFit,
+  readVisualViewportMetrics,
+  resolveVisualPageTop,
   type ViewportTarget,
   type ViewportView,
 } from '../src/features/composer/mobile-viewport.ts'
@@ -34,24 +36,100 @@ function fakeTarget(): ViewportTarget & {
   }
 }
 
+function fakeView(options?: {
+  height?: number
+  offsetTop?: number
+  pageTop?: number
+  scale?: number
+  innerHeight?: number
+  scrollY?: number
+}): {
+  view: ViewportView
+  viewport: NonNullable<ViewportView['visualViewport']> & {
+    height: number
+    offsetTop: number
+    pageTop?: number
+    scale: number
+  }
+  viewportListeners: Map<string, Set<() => void>>
+  windowListeners: Map<string, Set<() => void>>
+  documentListeners: Map<string, Set<() => void>>
+  emitViewport: (type: string) => void
+  emitWindow: (type: string) => void
+  emitDocument: (type: string) => void
+} {
+  const viewportListeners = new Map<string, Set<() => void>>()
+  const windowListeners = new Map<string, Set<() => void>>()
+  const documentListeners = new Map<string, Set<() => void>>()
+  const listen = (map: Map<string, Set<() => void>>) => ({
+    addEventListener(type: string, listener: () => void) {
+      const set = map.get(type) ?? new Set()
+      set.add(listener)
+      map.set(type, set)
+    },
+    removeEventListener(type: string, listener: () => void) {
+      map.get(type)?.delete(listener)
+    },
+  })
+  const viewport = {
+    height: options?.height ?? 844,
+    offsetTop: options?.offsetTop ?? 0,
+    scale: options?.scale ?? 1,
+    ...listen(viewportListeners),
+  } as NonNullable<ViewportView['visualViewport']> & {
+    height: number
+    offsetTop: number
+    pageTop?: number
+    scale: number
+  }
+  if (options && 'pageTop' in options) viewport.pageTop = options.pageTop
+  const view: ViewportView = {
+    visualViewport: viewport,
+    innerHeight: options?.innerHeight ?? 844,
+    scrollY: options?.scrollY ?? 0,
+    ...listen(windowListeners),
+    document: listen(documentListeners),
+  }
+  const emit = (map: Map<string, Set<() => void>>, type: string) => {
+    for (const listener of map.get(type) ?? []) listener()
+  }
+  return {
+    view,
+    viewport,
+    viewportListeners,
+    windowListeners,
+    documentListeners,
+    emitViewport: (type) => emit(viewportListeners, type),
+    emitWindow: (type) => emit(windowListeners, type),
+    emitDocument: (type) => emit(documentListeners, type),
+  }
+}
+
 test('closed keyboard at scale 1 leaves the stylesheet default', () => {
   assert.deepEqual(
-    mobileViewportFit({ height: 844, offsetTop: 0, scale: 1, layoutHeight: 844 }),
-    { height: null, offsetTop: 0, inset: false },
+    mobileViewportFit({ height: 844, offsetTop: 0, pageTop: 0, scale: 1, layoutHeight: 844 }),
+    { height: null, pageTop: 0, inset: false },
   )
 })
 
 test('subpixel visualViewport rounding does not count as an inset', () => {
   assert.equal(
-    mobileViewportFit({ height: 843.5, offsetTop: 0, scale: 1, layoutHeight: 844 }).inset,
+    mobileViewportFit({
+      height: 843.5,
+      offsetTop: 0,
+      pageTop: 0,
+      scale: 1,
+      layoutHeight: 844,
+    })
+      .inset,
     false,
   )
 })
 
-test('keyboard shrinks height once and does not consume offsetTop', () => {
+test('keyboard shrinks height once and does not consume pageTop', () => {
   assert.deepEqual(
-    mobileViewportFit({ height: 480, offsetTop: 0, scale: 1, layoutHeight: 844 }),
-    { height: 480, offsetTop: 0, inset: true },
+    mobileViewportFit({ height: 480, offsetTop: 0, pageTop: 0, scale: 1, layoutHeight: 844 }),
+    { height: 480, pageTop: 0, inset: true },
   )
 })
 
@@ -59,12 +137,13 @@ test('panning offset is applied as top, not subtracted from height', () => {
   const fit = mobileViewportFit({
     height: 500,
     offsetTop: 280,
+    pageTop: 280,
     scale: 1,
     layoutHeight: 844,
   })
   assert.equal(fit.inset, true)
   assert.equal(fit.height, 500)
-  assert.equal(fit.offsetTop, 280)
+  assert.equal(fit.pageTop, 280)
   assert.notEqual(fit.height, 500 - 280)
 })
 
@@ -72,30 +151,102 @@ test('offset-only pan still fits without shrinking height twice', () => {
   const fit = mobileViewportFit({
     height: 844,
     offsetTop: 120,
+    pageTop: 120,
     scale: 1,
     layoutHeight: 844,
   })
-  assert.deepEqual(fit, { height: 844, offsetTop: 120, inset: true })
+  assert.deepEqual(fit, { height: 844, pageTop: 120, inset: true })
+})
+
+test('distinct pageTop is the pin; height stays the visual height', () => {
+  const fit = mobileViewportFit({
+    height: 510,
+    offsetTop: 0,
+    pageTop: 150,
+    scale: 1,
+    layoutHeight: 844,
+  })
+  assert.deepEqual(fit, { height: 510, pageTop: 150, inset: true })
+  assert.notEqual(fit.pageTop, 0)
+})
+
+test('document scroll without a visual inset is not a keyboard', () => {
+  assert.deepEqual(
+    mobileViewportFit({
+      height: 844,
+      offsetTop: 0,
+      pageTop: 150,
+      scale: 1,
+      layoutHeight: 844,
+    }),
+    { height: null, pageTop: 0, inset: false },
+  )
 })
 
 test('pinch-zoom leaves layout to the browser', () => {
   assert.deepEqual(
-    mobileViewportFit({ height: 400, offsetTop: 80, scale: 1.25, layoutHeight: 844 }),
-    { height: null, offsetTop: 0, inset: false },
+    mobileViewportFit({
+      height: 400,
+      offsetTop: 80,
+      pageTop: 230,
+      scale: 1.25,
+      layoutHeight: 844,
+    }),
+    { height: null, pageTop: 0, inset: false },
   )
   assert.equal(
-    mobileViewportFit({ height: 400, offsetTop: 0, scale: 0.98, layoutHeight: 844 }).inset,
+    mobileViewportFit({
+      height: 400,
+      offsetTop: 0,
+      pageTop: 150,
+      scale: 0.98,
+      layoutHeight: 844,
+    })
+      .inset,
     false,
   )
 })
 
-test('applyMobileViewportFit writes height and offset separately', () => {
+test('resolveVisualPageTop prefers pageTop and clamps overscroll', () => {
+  assert.equal(resolveVisualPageTop(150, 0, 0), 150)
+  assert.equal(resolveVisualPageTop(150, 40, 200), 150)
+  assert.equal(resolveVisualPageTop(-24, 0, 0), 0)
+  assert.equal(resolveVisualPageTop(undefined, 40, 110), 150)
+  assert.equal(resolveVisualPageTop(null, 40, 110), 150)
+  assert.equal(resolveVisualPageTop(Number.NaN, 40, 110), 150)
+  assert.equal(resolveVisualPageTop(Number.POSITIVE_INFINITY, 12, 8), 20)
+  assert.equal(resolveVisualPageTop(undefined, 0, -30), 0)
+})
+
+test('readVisualViewportMetrics falls back to scrollY+offsetTop', () => {
+  const { view, viewport } = fakeView({
+    height: 510,
+    offsetTop: 20,
+    innerHeight: 844,
+    scrollY: 130,
+  })
+  assert.deepEqual(readVisualViewportMetrics(view), {
+    height: 510,
+    offsetTop: 20,
+    pageTop: 150,
+    scale: 1,
+    layoutHeight: 844,
+  })
+  viewport.pageTop = Number.NaN
+  view.scrollY = 90
+  viewport.offsetTop = 10
+  assert.equal(readVisualViewportMetrics(view)?.pageTop, 100)
+  viewport.pageTop = 175
+  assert.equal(readVisualViewportMetrics(view)?.pageTop, 175)
+})
+
+test('applyMobileViewportFit writes height and document-space pageTop separately', () => {
   const target = fakeTarget()
-  applyMobileViewportFit(target, { height: 500, offsetTop: 280, inset: true })
-  assert.equal(target.props['--vv-height'], '500px')
-  assert.equal(target.props['--vv-offset-top'], '280px')
+  applyMobileViewportFit(target, { height: 510, pageTop: 150, inset: true })
+  assert.equal(target.props['--vv-height'], '510px')
+  assert.equal(target.props['--vv-offset-top'], '150px')
   assert.equal(target.attrs['data-vv-fit'], '')
-  applyMobileViewportFit(target, { height: null, offsetTop: 0, inset: false })
+  applyMobileViewportFit(target, { height: null, pageTop: 0, inset: false })
   assert.equal(target.props['--vv-height'], undefined)
   assert.equal(target.props['--vv-offset-top'], undefined)
   assert.equal(target.attrs['data-vv-fit'], undefined)
@@ -103,61 +254,94 @@ test('applyMobileViewportFit writes height and offset separately', () => {
 
 test('bindMobileViewport follows resize, scroll, focus, and close', () => {
   const target = fakeTarget()
-  const viewportListeners = new Map<string, Set<() => void>>()
-  const windowListeners = new Map<string, Set<() => void>>()
-  const viewport = {
-    height: 844,
-    offsetTop: 0,
-    scale: 1,
-    addEventListener(type: string, listener: () => void) {
-      const set = viewportListeners.get(type) ?? new Set()
-      set.add(listener)
-      viewportListeners.set(type, set)
-    },
-    removeEventListener(type: string, listener: () => void) {
-      viewportListeners.get(type)?.delete(listener)
-    },
-  }
-  const view: ViewportView = {
-    visualViewport: viewport,
-    innerHeight: 844,
-    addEventListener(type, listener) {
-      const set = windowListeners.get(type) ?? new Set()
-      set.add(listener)
-      windowListeners.set(type, set)
-    },
-    removeEventListener(type, listener) {
-      windowListeners.get(type)?.delete(listener)
-    },
-  }
-  const emit = (map: Map<string, Set<() => void>>, type: string) => {
-    for (const listener of map.get(type) ?? []) listener()
-  }
+  const bound = fakeView()
+  const { viewport, view } = bound
 
   const stop = bindMobileViewport(target, view)
   assert.equal(target.attrs['data-vv-fit'], undefined)
 
   viewport.height = 510
-  emit(viewportListeners, 'resize')
+  bound.emitViewport('resize')
   assert.equal(target.props['--vv-height'], '510px')
   assert.equal(target.props['--vv-offset-top'], '0px')
 
   viewport.offsetTop = 260
-  emit(viewportListeners, 'scroll')
+  bound.emitViewport('scroll')
   assert.equal(target.props['--vv-height'], '510px')
   assert.equal(target.props['--vv-offset-top'], '260px')
 
   viewport.height = 844
   viewport.offsetTop = 0
-  emit(windowListeners, 'focus')
+  bound.emitWindow('focus')
   assert.equal(target.attrs['data-vv-fit'], undefined)
 
   viewport.height = 400
   viewport.scale = 1.4
-  emit(viewportListeners, 'resize')
+  bound.emitViewport('resize')
   assert.equal(target.attrs['data-vv-fit'], undefined)
 
   stop()
-  assert.equal(viewportListeners.get('resize')?.size, 0)
-  assert.equal(windowListeners.get('focus')?.size, 0)
+  assert.equal(bound.viewportListeners.get('resize')?.size, 0)
+  assert.equal(bound.windowListeners.get('focus')?.size, 0)
+})
+
+test('keyboard-driven scroll reported on window only still pins pageTop', () => {
+  const target = fakeTarget()
+  const bound = fakeView({ height: 844, offsetTop: 0, innerHeight: 844, scrollY: 0 })
+  const { viewport, view } = bound
+  bindMobileViewport(target, view)
+
+  viewport.height = 510
+  viewport.offsetTop = 0
+  viewport.pageTop = 150
+  view.scrollY = 150
+  bound.emitWindow('scroll')
+
+  assert.equal(target.attrs['data-vv-fit'], '')
+  assert.equal(target.props['--vv-height'], '510px')
+  assert.equal(target.props['--vv-offset-top'], '150px')
+  assert.equal(bound.viewportListeners.get('scroll')?.size, 1)
+})
+
+test('document scroll is listened to separately from visualViewport', () => {
+  const target = fakeTarget()
+  const bound = fakeView({ height: 510, offsetTop: 0, pageTop: 80, innerHeight: 844, scrollY: 80 })
+  const { viewport, view } = bound
+  viewport.height = 510
+  viewport.pageTop = 80
+  view.scrollY = 80
+  bindMobileViewport(target, view)
+
+  viewport.pageTop = 150
+  view.scrollY = 150
+  bound.emitDocument('scroll')
+  assert.equal(target.props['--vv-offset-top'], '150px')
+  assert.equal(target.props['--vv-height'], '510px')
+})
+
+test('bindMobileViewport cleanup removes document and window scroll listeners', () => {
+  const target = fakeTarget()
+  const bound = fakeView({
+    height: 510,
+    offsetTop: 0,
+    pageTop: 150,
+    innerHeight: 844,
+    scrollY: 150,
+  })
+  const { viewport, view } = bound
+  viewport.height = 510
+  viewport.pageTop = 150
+  const stop = bindMobileViewport(target, view)
+  assert.equal(target.attrs['data-vv-fit'], '')
+  assert.equal(bound.windowListeners.get('scroll')?.size, 1)
+  assert.equal(bound.documentListeners.get('scroll')?.size, 1)
+  assert.equal(bound.viewportListeners.get('scroll')?.size, 1)
+  stop()
+  assert.equal(bound.windowListeners.get('scroll')?.size, 0)
+  assert.equal(bound.documentListeners.get('scroll')?.size, 0)
+  assert.equal(bound.viewportListeners.get('scroll')?.size, 0)
+  assert.equal(bound.windowListeners.get('resize')?.size, 0)
+  assert.equal(target.props['--vv-height'], undefined)
+  assert.equal(target.props['--vv-offset-top'], undefined)
+  assert.equal(target.attrs['data-vv-fit'], undefined)
 })
