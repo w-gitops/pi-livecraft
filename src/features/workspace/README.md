@@ -12,6 +12,10 @@ A `Search workspaces` field above the list narrows the sections through `filterW
 
 Pure list, naming, filtering, and grouping rules live in `workspace-groups.ts`; the sibling-navigation rule lives in `sidebar-sessions.ts`. Focused coverage: `test/workspace-groups.test.ts`, `test/sidebar-sessions.test.ts`, `test/workspace-sidebar.test.ts`, `test/pi-session-store.test.ts`, and `test/folder-picker.test.ts`.
 
+## Mobile navigation
+
+At 900px and below, the workspace picker starts closed and opens over the conversation. Its toggle stays at the left of the tools row; the conversation view button stays at the right. Search and the new-workspace action remain visible as the project list scrolls vertically. Selecting or creating a session, tapping outside the drawer, or pressing Escape closes it. Escape clears a nonempty search first. Opening and closing the drawer does not change the desktop sidebar preference.
+
 ## Session actions
 
 The context menu of a row renames it, reloads it, or closes it. Renaming goes through Pi's `set_session_name` RPC for a live session and through a disposable process for a history-only one. **Reload session** appears only for a live session: it replaces the Pi process with a fresh one that resumes the same persisted history, so code changed on disk is loaded again without losing the conversation. The manager refuses a reload while Pi is streaming, compacting, or waiting for a UI answer. Closing stops the process and keeps the history reopenable.

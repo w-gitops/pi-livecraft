@@ -20,3 +20,4 @@
 @import "./features/notifications/notifications.css";
 @import "./features/manager/manager.css";
 @import "./styles/responsive.css";
+@import "./styles/mobile-navigation.css";

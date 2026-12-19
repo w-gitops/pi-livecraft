@@ -22,6 +22,8 @@ import {
   visibleWorkspaceSessionCount,
 } from './workspace-sidebar.ts'
 
+export const workspaceSidebarId = 'session-sidebar'
+
 interface ContextMenuState {
   target: SessionActionTarget
   x: number
@@ -30,6 +32,7 @@ interface ContextMenuState {
 
 interface WorkspaceSidebarProps {
   collapsed: boolean
+  mobile: boolean
   collapsedWorkspacePaths: ReadonlySet<string>
   compactingSessionIds: ReadonlySet<string>
   completedSessionIds: ReadonlySet<string>
@@ -56,6 +59,7 @@ interface WorkspaceSidebarProps {
 /** Displays one collapsible section per workspace and its recent Pi sessions. */
 export const WorkspaceSidebar = memo(function WorkspaceSidebar({
   collapsed,
+  mobile,
   collapsedWorkspacePaths,
   compactingSessionIds,
   completedSessionIds,
@@ -405,6 +409,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
     <aside
       aria-label='Session sidebar'
       className={`sidebar${collapsed ? ' collapsed' : ''}`}
+      id={workspaceSidebarId}
     >
       <div className='sidebar-rail'>
         <Tooltip label='Expand session sidebar'>
@@ -434,7 +439,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
       <div className='brand'>
         <span className='brand-mark'>π</span>
         <div>
-          <strong>Pi Livecraft</strong>
+          <strong>{mobile ? 'Workspaces' : 'Pi Livecraft'}</strong>
           <small>Local workspaces</small>
         </div>
         <Tooltip label='Settings'>
@@ -612,7 +617,7 @@ function rootSessionIndex(
   return roots.findIndex((node) => sessionTreeContains(node, sessionPath))
 }
 
-function SidebarToggleIcon({ collapsed }: { collapsed: boolean }) {
+export function SidebarToggleIcon({ collapsed }: { collapsed: boolean }) {
   return (
     <svg
       aria-hidden='true'
@@ -627,6 +632,24 @@ function SidebarToggleIcon({ collapsed }: { collapsed: boolean }) {
     >
       <path d='M3 3v18' />
       <path d={collapsed ? 'm9 6 6 6-6 6' : 'm15 6-6 6 6 6'} />
+    </svg>
+  )
+}
+
+export function SidebarCloseIcon() {
+  return (
+    <svg
+      aria-hidden='true'
+      fill='none'
+      height='16'
+      stroke='currentColor'
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      strokeWidth='1.75'
+      viewBox='0 0 24 24'
+      width='16'
+    >
+      <path d='M6 6l12 12M18 6 6 18' />
     </svg>
   )
 }

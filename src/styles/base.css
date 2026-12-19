@@ -176,17 +176,18 @@ html[data-vv-fit] .prompt-suggestion {
   min-height: 0;
   overflow-y: auto;
 }
-/* The collapsed sidebar is a zero-size anchor for its toggle, not a scroll container. */
-html[data-vv-fit] .sidebar:not(.collapsed) {
-  min-height: 0;
-  max-height: min(7rem, calc(var(--vv-height) * 0.22));
-  overflow: auto;
+@media (width > 900px) {
+  html[data-vv-fit] .sidebar:not(.collapsed) {
+    min-height: 0;
+    max-height: min(7rem, calc(var(--vv-height) * 0.22));
+    overflow: auto;
+  }
+  html[data-vv-fit] .workspace-sections {
+    max-height: min(6.5rem, calc(var(--vv-height) * 0.22));
+  }
 }
 html[data-vv-fit] .right-sidebar {
   max-height: min(6rem, calc(var(--vv-height) * 0.20));
-}
-html[data-vv-fit] .workspace-sections {
-  max-height: min(6.5rem, calc(var(--vv-height) * 0.22));
 }
 html[data-vv-fit] .composer textarea {
   min-height: 44px;
@@ -197,35 +198,6 @@ html[data-vv-fit] .composer textarea {
   /* Brave's domain strip covers the last line of the reported viewport during a prompt pan. */
   html[data-vv-prompt-pan] .app-shell {
     padding-bottom: 1.25rem;
-  }
-  /* In the short viewport, tools must not occupy space below the prompt. */
-  html[data-vv-fit] .workspace {
-    order: 2;
-  }
-  html[data-vv-fit] .right-sidebar {
-    flex-direction: column;
-    order: 1;
-  }
-  html[data-vv-fit] .right-sidebar-rail {
-    flex: 0 0 auto;
-    flex-direction: row;
-    order: -1;
-    overflow-x: auto;
-  }
-  /* Give the session toggle its own slot beside the scrollable tool tabs. */
-  html[data-vv-fit] .workspace-sidebar-collapsed .right-sidebar-rail {
-    margin-inline-start: 48px;
-  }
-  html[data-vv-fit] .sidebar.collapsed .sidebar-rail {
-    top: 0;
-    left: 0;
-    width: 48px;
-    height: 40px;
-    justify-content: center;
-  }
-  html[data-vv-fit] .rail-tab {
-    flex: 0 0 48px;
-    height: 40px;
   }
 }
 @media (max-width: 480px) {

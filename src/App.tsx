@@ -79,7 +79,12 @@ import { quotaProviderForModel } from './features/quotas/quota-display.ts'
 import { hasUnseenCompletion } from './features/workspace/session-indicator.ts'
 import { NewSessionDialog } from './features/workspace/NewSessionDialog.tsx'
 import { useWorkspaceSessions } from './features/workspace/useWorkspaceSessions.ts'
-import { WorkspaceSidebar } from './features/workspace/WorkspaceSidebar.tsx'
+import {
+  SidebarCloseIcon,
+  SidebarToggleIcon,
+  WorkspaceSidebar,
+  workspaceSidebarId,
+} from './features/workspace/WorkspaceSidebar.tsx'
 import {
   clampWorkspaceSidebarWidth,
   readWorkspaceSidebarCollapsed,
@@ -140,6 +145,12 @@ const delegatedSessionToolNames = new Set(['delegate'])
 const delegatedSessionRefreshDelaysMs = [1_500, 5_000]
 const managerUnavailableMessage = 'Pi manager is unavailable'
 const managerUnavailableToastDelayMs = 1_000
+const mobileLayout = window.matchMedia('(max-width: 900px)')
+
+function subscribeMobileLayout(onChange: () => void): () => void {
+  mobileLayout.addEventListener('change', onChange)
+  return () => mobileLayout.removeEventListener('change', onChange)
+}
 
 function nextConversationView(current: ConversationView): ConversationView {
   if (current === 'simple') return 'semi-detailed'
@@ -190,6 +201,18 @@ function App() {
       window.localStorage.getItem('pi-livecraft.workspace-sidebar-collapsed'),
     )
   )
+  // A transient drawer must never overwrite the desktop sidebar preference.
+  const isMobile = useSyncExternalStore(subscribeMobileLayout, () => mobileLayout.matches)
+  const [mobileWorkspaceOpen, setMobileWorkspaceOpen] = useState(false)
+  const mobileWorkspaceToggleRef = useRef<HTMLButtonElement>(null)
+  const closeMobileWorkspace = useCallback(() => {
+    if (!mobileWorkspaceOpen) return
+    setMobileWorkspaceOpen(false)
+    mobileWorkspaceToggleRef.current?.focus({ preventScroll: true })
+  }, [mobileWorkspaceOpen])
+  useEffect(() => {
+    if (!isMobile) setMobileWorkspaceOpen(false)
+  }, [isMobile])
   const [gitSnapshot, setGitSnapshot] = useState<GitSnapshot | null>(null)
   const [quotas, setQuotas] = useState<QuotaSnapshot | null>(null)
   const [activeRightWidget, setActiveRightWidget] = useState<RightWidget | null>(
@@ -434,15 +457,19 @@ function App() {
       if (live || !row.parentSessionPath) {
         setFollowedSession(null)
         await openSessionRow(row)
-        return
+      } else {
+        setFollowedSession(row)
       }
-      setFollowedSession(row)
+      closeMobileWorkspace()
     },
-    [openSessionRow, sessions],
+    [closeMobileWorkspace, openSessionRow, sessions],
   )
   const handleCreateInWorkspace = useCallback(
-    (path: string) => createSessionInWorkspace(path).then(() => undefined),
-    [createSessionInWorkspace],
+    (path: string) =>
+      createSessionInWorkspace(path).then(() => {
+        closeMobileWorkspace()
+      }),
+    [closeMobileWorkspace, createSessionInWorkspace],
   )
   const openNewSession = useCallback(() => setNewSessionDialogOpen(true), [setNewSessionDialogOpen])
   const openSettings = useCallback(() => setSettingsOpen(true), [])
@@ -1293,19 +1320,35 @@ function App() {
       const command = (Object.entries(shortcuts) as [CommandId, string | undefined][])
         .find(([, value]) => value === shortcut)
         ?.[0]
-      if (!command) return
       if (
-        event.key === 'Escape' && (commandPaletteOpen || settingsOpen || dialog || document
+        event.key === 'Escape' && (commandPaletteOpen || settingsOpen || dialog
+          || newSessionDialogOpen || dictationSetupOpen || document
           .querySelector(
             '[aria-modal="true"],.composer-select-content,[data-radix-select-content],.slash-commands',
           ))
       ) return
+      if (event.key === 'Escape' && mobileWorkspaceOpen) {
+        event.preventDefault()
+        closeMobileWorkspace()
+        return
+      }
+      if (!command) return
       event.preventDefault()
       executeCommand(command)
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [commandPaletteOpen, dialog, executeCommand, settingsOpen, shortcuts])
+  }, [
+    closeMobileWorkspace,
+    commandPaletteOpen,
+    dialog,
+    dictationSetupOpen,
+    executeCommand,
+    mobileWorkspaceOpen,
+    newSessionDialogOpen,
+    settingsOpen,
+    shortcuts,
+  ])
 
   /** Positions the conversation on the element chosen from session analysis. */
   const navigateToAnalysisTarget = useCallback((target: SessionAnalysisTarget): void => {
@@ -1362,10 +1405,13 @@ function App() {
   const rightPanelVisible = activeRightWidget === 'todo' || activeRightWidget === 'quotas'
     || (activeRightWidget === 'analysis' && sessionAnalysis !== null)
     || (activeRightWidget === 'git' && gitSnapshot?.repository === true)
+  const sidebarCollapsed = isMobile ? !mobileWorkspaceOpen : workspaceSidebarCollapsed
+  const showLiveChat = !followedSession && selectedSession
+    && (snapshotSessionId === selectedSession.id || loadingPhase === 'exiting')
 
   return (
     <div
-      className={`app-shell ${workspaceSidebarCollapsed ? 'workspace-sidebar-collapsed ' : ''}${
+      className={`app-shell ${sidebarCollapsed ? 'workspace-sidebar-collapsed ' : ''}${
         rightPanelVisible ? 'right-sidebar-visible' : 'right-sidebar-collapsed'
       }`}
       style={{
@@ -1373,14 +1419,29 @@ function App() {
         '--workspace-sidebar-width': `${workspaceSidebarWidth}px`,
       } as CSSProperties}
     >
+      {isMobile && (
+        <button
+          aria-controls={workspaceSidebarId}
+          aria-expanded={mobileWorkspaceOpen}
+          aria-label={mobileWorkspaceOpen ? 'Collapse session sidebar' : 'Expand session sidebar'}
+          className='mobile-workspace-toggle'
+          onClick={() =>
+            mobileWorkspaceOpen ? closeMobileWorkspace() : setMobileWorkspaceOpen(true)}
+          ref={mobileWorkspaceToggleRef}
+          type='button'
+        >
+          {mobileWorkspaceOpen ? <SidebarCloseIcon /> : <SidebarToggleIcon collapsed />}
+        </button>
+      )}
       <WorkspaceSidebar
-        collapsed={workspaceSidebarCollapsed}
+        collapsed={sidebarCollapsed}
         collapsedWorkspacePaths={collapsedWorkspacePaths}
         compactingSessionIds={compactingSessionIds}
         completedSessionIds={completedSessionIds}
         followedSessionPath={followedSession?.sessionPath ?? ''}
         groups={groups}
         isRefreshing={isRefreshingSessions}
+        mobile={isMobile}
         sessions={sessions}
         selectedId={selectedId}
         width={workspaceSidebarWidth}
@@ -1396,8 +1457,28 @@ function App() {
         onResize={updateWorkspaceSidebarWidth}
         onToggleCollapsed={toggleWorkspaceSidebar}
       />
+      {isMobile && mobileWorkspaceOpen && (
+        <div
+          aria-hidden='true'
+          className='mobile-workspace-backdrop'
+          onClick={closeMobileWorkspace}
+        />
+      )}
+      {isMobile && showLiveChat && (
+        <button
+          aria-label={`${conversationViewDetail.label}. Switch conversation view`}
+          className={`chat-detail-toggle mobile-view-toggle ${conversationView}`}
+          onClick={() => {
+            if (mobileWorkspaceOpen) closeMobileWorkspace()
+            executeCommand('toggle-conversation-view')
+          }}
+          type='button'
+        >
+          ⌘
+        </button>
+      )}
 
-      <main className='workspace'>
+      <main className='workspace' inert={isMobile && mobileWorkspaceOpen}>
         <ManagerRuntimeNotice
           activeSession={sessions.some(({ status }) =>
             status === 'running' || status === 'starting'
@@ -1424,7 +1505,7 @@ function App() {
           : selectedSession
           ? (
             <>
-              {(snapshotSessionId === selectedSession.id || loadingPhase === 'exiting') && (
+              {showLiveChat && (
                 <>
                   <LiveConversation
                     activity={displayedActivity}
@@ -1448,12 +1529,7 @@ function App() {
                     <button
                       aria-label={`${conversationViewDetail.label}. ${conversationViewDetail.description}. Hover or focus to choose another view.`}
                       className={`chat-detail-toggle ${conversationView}`}
-                      onClick={() =>
-                        setConversationView((current) => {
-                          const next = nextConversationView(current)
-                          window.localStorage.setItem('pi-livecraft.conversation-view', next)
-                          return next
-                        })}
+                      onClick={() => executeCommand('toggle-conversation-view')}
                       type='button'
                     >
                       <span aria-hidden='true' className='chat-detail-toggle-icon'>⌘</span>
@@ -1679,12 +1755,14 @@ function App() {
           createSessionInWorkspace(workspacePath, { initialMessage: message })}
         onTodoStartSession={(message) =>
           createSessionInWorkspace(workspacePath, { draftMessage: message })}
-        onWidgetSelect={(widget) =>
+        onWidgetSelect={(widget) => {
+          if (mobileWorkspaceOpen) closeMobileWorkspace()
           setActiveRightWidget((current) => {
             const next = current === widget ? null : widget
             window.localStorage.setItem('pi-livecraft.right-sidebar-widget', next ?? 'none')
             return next
-          })}
+          })
+        }}
       />
 
       {newSessionDialogOpen && (
@@ -1694,6 +1772,7 @@ function App() {
           onCreate={async (path) => {
             setNewSessionDialogOpen(false)
             await createSessionInWorkspace(path)
+            closeMobileWorkspace()
           }}
         />
       )}
